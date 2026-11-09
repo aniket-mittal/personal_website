@@ -13,6 +13,10 @@
 //    forward crossing, which then restores the lap without emitting a lap
 //    time. Lap counting is therefore net, so reversing over the line and
 //    driving back cannot bank a lap.
+//  * wallOffsets / collideWalls: the barriers are solid. Their lateral
+//    offsets are computed here (world.js draws the same numbers) and
+//    collideWalls keeps a car inside them. main.js applies it to the player's
+//    car; the policy car is reset at hw + offTrackMargin, before any wall.
 // ============================================================
 
 /** Car parameters shared by the simulation, the expert and the policy. */
@@ -27,6 +31,10 @@ export const CAR = {
 // planned with a fraction of aLatMax and of the brake, and against the
 // strongest curvature in a short window rather than a single sample.
 const SPEED = { gripFrac: 0.85, brakeFrac: 0.82, band: 2.5, window: 6, rolling: 0.4 };
+
+// footprint used against the barriers (the mesh is ~1.9 m × 5.2 m, origin at its centre)
+const BODY = { halfW: 0.95, halfL: 2.5 };
+const WALL = { gap: 6, minGap: 2.3, fold: 0.7, smooth: 6, align: 5 /* 1/s */, scrape: 1.2 /* 1/s */ };
 
 function wrapAngle(a) {
   a = (a + Math.PI) % (2 * Math.PI);
@@ -183,4 +191,69 @@ export function expertSteer(track, state) {
   const dist = Math.max(1, Math.hypot(dx, dz));
   const kappa = (2 * Math.sin(alpha)) / dist;
   return clamp(kappa / CAR.maxKappa, -1, 1);
+}
+
+/**
+ * Lateral distance (m, positive) from the centreline to the barrier on each
+ * side, per centreline sample: hw + 6, pulled in on the inside of corners
+ * tight enough that the offset curve would fold (≤ 0.7/|κ|, never under
+ * hw + 2.3), then smoothed over ±6 m. Cached on the track.
+ * @param {object} track
+ * @returns {{left: Float64Array, right: Float64Array}}
+ */
+export function wallOffsets(track) {
+  if (track.walls) return track.walls;
+  const n = track.n, hw = track.hw, out = {};
+  for (const [name, sd] of [['right', 1], ['left', -1]]) {
+    const raw = new Float64Array(n), off = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const c = track.curv[i];
+      let D = hw + WALL.gap;
+      if (sd * c < 0) D = Math.min(D, WALL.fold / Math.abs(c));      // inside of the corner
+      raw[i] = Math.max(D, hw + WALL.minGap);
+    }
+    const w = WALL.smooth;
+    for (let i = 0; i < n; i++) {
+      let a = 0;
+      for (let k = -w; k <= w; k++) a += raw[(((i + k) % n) + n) % n];
+      off[i] = a / (2 * w + 1);
+    }
+    out[name] = off;
+  }
+  track.walls = out;
+  return out;
+}
+
+/**
+ * Keep a car inside the barriers. Call after stepCar. If the car's footprint
+ * reaches a wall it is pushed back to it, loses the speed it was carrying
+ * into the wall (plus a little to scraping) and is turned along the wall, so
+ * it slides rather than sticks.
+ * @param {object} state
+ * @param {object} track
+ * @param {number} dt
+ * @returns {boolean} true while touching a wall
+ */
+export function collideWalls(state, track, dt) {
+  const walls = wallOffsets(track), i = state.i;
+  const side = state.d >= 0 ? 1 : -1;
+  const sp = Math.sin(state.psi), cp = Math.cos(state.psi);
+  const limit = (side > 0 ? walls.right[i] : walls.left[i]) - (BODY.halfW * Math.abs(cp) + BODY.halfL * Math.abs(sp));
+  const pen = Math.abs(state.d) - limit;
+  if (pen <= 0) return false;
+
+  // back to the wall, along the track normal at the nearest sample
+  const thRef = track.theta[i];
+  state.x -= side * pen * Math.cos(thRef);
+  state.z -= side * pen * -Math.sin(thRef);
+  state.d = side * limit;
+
+  if (side * -sp > 0) {                       // pointing into the wall (lateral velocity = −v·sin ψ, + = right)
+    state.v *= Math.abs(cp) * Math.max(0, 1 - WALL.scrape * dt);
+    const along = cp >= 0 ? 0 : Math.PI;      // slide the way the car is already going
+    const psi = along + wrapAngle(state.psi - along) * Math.max(0, 1 - WALL.align * dt);
+    state.psi = wrapAngle(psi);
+    state.theta = wrapAngle(thRef + psi);
+  }
+  return true;
 }

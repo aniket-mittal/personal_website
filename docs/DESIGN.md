@@ -42,7 +42,8 @@ it, so they can be tested in Node: `tracks.js`, `physics.js`, `policy.js`.
 * Arc length `s` runs along the direction of travel, wraps at `track.length`.
 * Lateral offset `d` is **positive to the right** of the direction of travel.
 * Heading error `psi` = car heading − tangent heading, wrapped to (−π, π].
-* Half-width of the road: `track.hw` (5.5 m). Barriers sit at `hw + 6`.
+* Half-width of the road: `track.hw` (5.5 m). Barriers sit at `hw + 6`
+  (`wallOffsets` in `physics.js`) and are solid for the player's car (`collideWalls`).
 * Random numbers: `policy.js` uses its own seedable PRNG (mulberry32) so Node
   tests are reproducible. Browser code may seed from `Date.now()`.
 * Style: small ES modules, named exports, JSDoc on exports, no classes where a

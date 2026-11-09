@@ -12,13 +12,15 @@
 //    tighter than R ≈ 16 m (|curv| > 0.061), where an 11.5 m offset exceeds the
 //    local radius and the ribbon would fold over itself. There the inside barrier
 //    is pulled in just enough (offset ≤ 0.7/|curv|, never under hw + 2.3) and
-//    smoothed over ±6 m. Cosmetic only: physics never touches the barriers.
+//    smoothed over ±6 m. The offsets come from physics.js (wallOffsets), which
+//    also collides the player's car against them.
 //  * addLighting(scene, renderer?) takes an optional renderer; when given it also
 //    sets scene.environment (PMREM RoomEnvironment, intensity 0.7) as the old
 //    main.js did, since the car's clearcoat paint needs it. Returns { sun, hemi }.
 // ============================================================
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { wallOffsets } from './physics.js';
 
 /**
  * Page theme, read from the CSS custom properties on :root so the strip always matches the page.
@@ -236,16 +238,10 @@ export function buildTrackScene(track) {
   // Barriers: 1 m walls at ±(hw + 6), pulled in on the inside of the tightest corners
   // so the offset curve never folds (see DEVIATIONS above), then smoothed ±6 m.
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xc4c4bf, roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide });
+  const walls = wallOffsets(track);           // same numbers physics.js collides against
   for (const sd of [-1, 1]) {
-    const raw = new Float64Array(n), off = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const c = track.curv[i];
-      let D = hw + 6;
-      if (sd * c < 0) D = Math.min(D, 0.7 / Math.abs(c));      // inside of the corner
-      raw[i] = Math.max(D, hw + 2.3);
-    }
-    for (let i = 0; i < n; i++) { let a = 0; for (let d = -6; d <= 6; d++) a += raw[(((i + d) % n) + n) % n]; off[i] = sd * a / 13; }
-    const wall = ribbon(track, { offsetFn: (i) => off[i], height: 1.0, uvScale: 4, material: wallMat });
+    const off = sd > 0 ? walls.right : walls.left;
+    const wall = ribbon(track, { offsetFn: (i) => sd * off[i], height: 1.0, uvScale: 4, material: wallMat });
     wall.castShadow = true; group.add(wall);
   }
 

@@ -14,7 +14,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AsciiPass, CELL_CSS } from './ascii.js';
 import { allTracks } from './tracks.js';
-import { CAR, makeCarState, stepCar, autoSpeed, resetToStart } from './physics.js';
+import { CAR, makeCarState, stepCar, autoSpeed, resetToStart, collideWalls } from './physics.js';
 import { Trainer } from './policy.js';
 import { buildCar } from './car.js';
 import { buildTrackScene, addLighting, drawMinimap, theme } from './world.js';
@@ -262,6 +262,7 @@ function raceStep() {
   const target = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
   race.steer += clamp(target - race.steer, -6 * H, 6 * H);
   stepCar(p, { throttle: keys.up ? 1 : 0, brake: keys.down ? 1 : 0, steer: race.steer }, H, track);
+  collideWalls(p, track, H);             // the barriers are solid
   if (p.off !== race.pOff) { race.pOff = p.off; if (p.off && race.phase === 'run') say('Off track', 1.2); }
   race.raceT += H;
   if (race.qFin === null && state.lap >= RACE_LAPS) {
